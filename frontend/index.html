@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ImmoBilgi - Almanya Emlak Toplayıcı</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { colors: { brand: { 50:'#eff6ff', 100:'#dbeafe', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8' } } } }
+    }
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    [x-cloak] { display: none !important; }
+    .spinner { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .card-hover { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+    .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .fade-in { animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .tab-active { border-bottom: 2px solid #3b82f6; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    .badge-immoscout24 { background: #1e40af; color: #bfdbfe; }
+    .badge-immowelt { background: #14532d; color: #bbf7d0; }
+    .badge-kleinanzeigen { background: #713f12; color: #fef08a; }
+    .badge-ImmobilienScout24 { background: #1e40af; color: #bfdbfe; }
+    .badge-Immowelt { background: #14532d; color: #bbf7d0; }
+    .badge-Kleinanzeigen { background: #713f12; color: #fef08a; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen" x-data="app()" x-init="init()">
+
+  <!-- Header -->
+  <header class="bg-slate-900 border-b border-slate-700 sticky top-0 z-50 shadow-lg">
+    <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center">
+          <i class="fa-solid fa-house text-white text-sm"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold text-white leading-none">ImmoBilgi</h1>
+          <p class="text-xs text-slate-400">Almanya Emlak Toplayıcı</p>
+        </div>
+      </div>
+      <nav class="flex gap-1">
+        <button @click="activeTab='listings'"
+          :class="activeTab==='listings' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'"
+          class="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2">
+          <i class="fa-solid fa-list"></i>
+          <span class="hidden sm:inline">İlanlar</span>
+          <span x-show="stats.total > 0" class="bg-blue-500 text-white text-xs px-1.5 py-0.5 rounded-full" x-text="stats.total"></span>
+        </button>
+        <button @click="activeTab='profiles'"
+          :class="activeTab==='profiles' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'"
+          class="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2">
+          <i class="fa-solid fa-crosshairs"></i>
+          <span class="hidden sm:inline">Profiller</span>
+        </button>
+        <button @click="activeTab='logs'; fetchLogs()"
+          :class="activeTab==='logs' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'"
+          class="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2">
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span class="hidden sm:inline">Loglar</span>
+        </button>
+      </nav>
+      <div class="flex items-center gap-2 text-xs">
+        <div :class="health.status === 'ok' ? 'bg-green-500' : 'bg-red-500'" class="w-2 h-2 rounded-full"></div>
+        <span :class="health.status === 'ok' ? 'text-green-400' : 'text-red-400'"
+              x-text="health.db === 'connected' ? 'DB Bağlı' : 'DB Yok'" class="hidden sm:block"></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="max-w-screen-2xl mx-auto px-4 py-4">
+
+    <!-- ═══ LISTINGS TAB ═══ -->
+    <div x-show="activeTab==='listings'" x-cloak class="fade-in">
+
+      <!-- Top control bar -->
+      <div class="flex flex-col sm:flex-row gap-3 mb-4 items-stretch sm:items-center">
+        <!-- Profile selector -->
+        <div class="flex-1 flex items-center gap-2">
+          <i class="fa-solid fa-crosshairs text-blue-400 text-sm"></i>
+          <select x-model="selectedProfileId" @change="fetchStats(); searchListings()"
+            class="flex-1 bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500">
+            <option value="">— Tüm Profiller —</option>
+            <template x-for="p in profiles" :key="p.id">
+              <option :value="p.id" x-text="p.name + (p.is_active ? '' : ' (pasif)')"></option>
+            </template>
+          </select>
+        </div>
+        <!-- Sort -->
+        <select x-model="sortBy" @change="searchListings()"
+          class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500">
+          <option value="newest">En Yeni</option>
+          <option value="price_asc">Fiyat ↑</option>
+          <option value="price_desc">Fiyat ↓</option>
+          <option value="size_asc">m² ↑</option>
+          <option value="size_desc">m² ↓</option>
+          <option value="rating_desc">Yıldız ↓</option>
+          <option value="rating_asc">Yıldız ↑</option>
+        </select>
+        <!-- Scrape button -->
+        <button @click="triggerScrape(selectedProfileId || null)"
+          :disabled="scraping"
+          :class="scraping ? 'opacity-60 cursor-not-allowed bg-green-700' : 'bg-green-600 hover:bg-green-700'"
+          class="text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors flex items-center justify-center gap-2 whitespace-nowrap">
+          <i :class="scraping ? 'fa-solid fa-circle-notch spinner' : 'fa-solid fa-radar'"></i>
+          <span x-text="scraping ? 'Taranıyor...' : (selectedProfileId ? 'Profil Tara' : 'Tümünü Tara')"></span>
+        </button>
+        <!-- Reload -->
+        <button @click="searchListings()"
+          class="bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-lg px-3 py-2 text-sm transition-colors flex items-center gap-2">
+          <i class="fa-solid fa-rotate"></i>
+          <span class="hidden sm:inline">Yenile</span>
+        </button>
+      </div>
+
+      <!-- Scrape message -->
+      <div x-show="scrapeMessage" x-cloak class="mb-3 p-2 rounded-lg text-xs"
+        :class="scrapeError ? 'bg-red-900/50 text-red-300' : 'bg-green-900/50 text-green-300'"
+        x-text="scrapeMessage"></div>
+
+      <!-- Stats Bar -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-xl p-3">
+          <div class="text-2xl font-bold text-white" x-text="stats.total || 0"></div>
+          <div class="text-xs text-slate-400 mt-1"><i class="fa-solid fa-house mr-1 text-blue-400"></i>Toplam İlan</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-700 rounded-xl p-3">
+          <div class="text-2xl font-bold text-yellow-400"
+            x-text="stats.avg_price ? '€' + Math.round(stats.avg_price).toLocaleString('de-DE') : '-'"></div>
+          <div class="text-xs text-slate-400 mt-1"><i class="fa-solid fa-chart-line mr-1 text-yellow-400"></i>Ort. Fiyat</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-700 rounded-xl p-3">
+          <div class="text-2xl font-bold text-green-400" x-text="stats.new_today || 0"></div>
+          <div class="text-xs text-slate-400 mt-1"><i class="fa-solid fa-star mr-1 text-green-400"></i>Bugün Yeni</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-700 rounded-xl p-3">
+          <div class="flex gap-3">
+            <div>
+              <div class="text-lg font-bold text-blue-300" x-text="stats.by_source?.ImmobilienScout24 || stats.by_source?.immoscout24 || 0"></div>
+              <div class="text-xs text-slate-500">IS24</div>
+            </div>
+            <div>
+              <div class="text-lg font-bold text-emerald-300" x-text="stats.by_source?.Immowelt || stats.by_source?.immowelt || 0"></div>
+              <div class="text-xs text-slate-500">IW</div>
+            </div>
+            <div>
+              <div class="text-lg font-bold text-yellow-300" x-text="stats.by_source?.Kleinanzeigen || stats.by_source?.kleinanzeigen || 0"></div>
+              <div class="text-xs text-slate-500">KA</div>
+            </div>
+          </div>
+          <div class="text-xs text-slate-400 mt-1"><i class="fa-solid fa-globe mr-1 text-slate-400"></i>Kaynaklar</div>
+        </div>
+      </div>
+
+      <!-- Loading Skeleton -->
+      <div x-show="loading" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <template x-for="i in 6" :key="i">
+          <div class="bg-slate-900 rounded-xl border border-slate-700 p-4 animate-pulse">
+            <div class="h-4 bg-slate-700 rounded mb-3 w-3/4"></div>
+            <div class="h-8 bg-slate-700 rounded mb-3 w-1/2"></div>
+            <div class="h-3 bg-slate-700 rounded mb-2"></div>
+            <div class="h-3 bg-slate-700 rounded w-2/3"></div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Empty State -->
+      <div x-show="!loading && listings.length === 0" class="text-center py-20 fade-in">
+        <div class="w-20 h-20 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-4">
+          <i class="fa-solid fa-house-circle-exclamation text-3xl text-slate-500"></i>
+        </div>
+        <h3 class="text-lg font-semibold text-slate-300 mb-2">İlan Bulunamadı</h3>
+        <p class="text-slate-500 text-sm max-w-sm mx-auto mb-4">
+          Profil seçin ve "Tara" butonuna basarak yeni ilanları çekin.
+        </p>
+        <button @click="triggerScrape(selectedProfileId || null)"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-sm transition-colors">
+          <i class="fa-solid fa-radar mr-2"></i>Şimdi Tara
+        </button>
+      </div>
+
+      <!-- Error State -->
+      <div x-show="error && !loading" x-cloak class="bg-red-900/30 border border-red-700 rounded-xl p-4 mb-4 fade-in">
+        <div class="flex items-center gap-2 text-red-300">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span class="text-sm" x-text="error"></span>
+        </div>
+      </div>
+
+      <!-- Listings Grid -->
+      <div x-show="!loading && listings.length > 0" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6 fade-in">
+        <template x-for="listing in listings" :key="listing.id">
+          <article class="bg-slate-900 rounded-xl border border-slate-700 card-hover relative overflow-hidden">
+
+            <!-- Thumbnail -->
+            <div class="relative w-full h-40 bg-slate-800 overflow-hidden rounded-t-xl">
+              <img
+                x-show="listing.images && listing.images.length > 0"
+                :src="listing.images && listing.images[0]"
+                :alt="listing.title"
+                class="w-full h-full object-cover"
+                loading="lazy"
+                @error="$el.parentElement.querySelector('.img-placeholder').style.display='flex'; $el.style.display='none'"
+              />
+              <div class="img-placeholder absolute inset-0 flex items-center justify-center text-slate-600"
+                :style="(listing.images && listing.images.length > 0) ? 'display:none' : 'display:flex'">
+                <i class="fa-solid fa-image text-4xl"></i>
+              </div>
+              <!-- New Badge -->
+              <div x-show="isNew(listing.first_seen_at)"
+                class="absolute top-2 left-2 bg-green-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">YENİ</div>
+            </div>
+
+            <div class="p-4">
+
+            <!-- Header: Source + Type -->
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-medium px-2 py-0.5 rounded-full"
+                :class="'badge-' + listing.source"
+                x-text="getSourceLabel(listing.source)"></span>
+              <span class="text-xs"
+                :class="listing.listing_type === 'rent' ? 'text-blue-400' : 'text-orange-400'">
+                <i :class="listing.listing_type === 'rent' ? 'fa-solid fa-key' : 'fa-solid fa-home'" class="mr-1"></i>
+                <span x-text="listing.listing_type === 'rent' ? 'Kiralık' : 'Satılık'"></span>
+              </span>
+            </div>
+
+            <!-- Title -->
+            <h3 class="text-sm font-semibold text-slate-200 mb-2 line-clamp-2 leading-snug"
+              x-text="listing.title || 'Başlık yok'"></h3>
+
+            <!-- Price -->
+            <div class="flex items-baseline gap-1 mb-3">
+              <span class="text-2xl font-bold text-white"
+                x-text="(listing.display_price || listing.price) ? '€' + formatNumber(listing.display_price || listing.price) : 'Fiyat yok'"></span>
+              <span x-show="(listing.display_price || listing.price) && listing.price_unit" class="text-xs text-slate-400"
+                x-text="'/' + (listing.price_unit || 'Monat').replace('€/', '')"></span>
+              <span x-show="listing.price_override" class="text-xs text-yellow-500 ml-1" title="Manuel düzenlendi">✏️</span>
+            </div>
+
+            <!-- Details -->
+            <div class="flex flex-wrap gap-3 text-xs text-slate-400 mb-3">
+              <span x-show="listing.size" class="flex items-center gap-1">
+                <i class="fa-solid fa-ruler-combined text-green-400"></i>
+                <span x-text="listing.size + ' m²'"></span>
+              </span>
+              <span x-show="listing.rooms" class="flex items-center gap-1">
+                <i class="fa-solid fa-door-closed text-purple-400"></i>
+                <span x-text="listing.rooms + ' oda'"></span>
+              </span>
+              <span x-show="listing.building_year" class="flex items-center gap-1">
+                <i class="fa-solid fa-calendar text-orange-400"></i>
+                <span x-text="listing.building_year"></span>
+              </span>
+            </div>
+
+            <!-- Price per m² -->
+            <div x-show="listing.price && listing.size" class="text-xs text-slate-500 mb-2">
+              <i class="fa-solid fa-calculator mr-1"></i>
+              <span x-text="'€' + Math.round(listing.price / listing.size) + '/m²'"></span>
+            </div>
+
+            <!-- Address -->
+            <div x-show="listing.address" class="flex items-start gap-1 text-xs text-slate-400 mb-3">
+              <i class="fa-solid fa-location-dot text-red-400 mt-0.5 flex-shrink-0"></i>
+              <span x-text="listing.address" class="line-clamp-1"></span>
+            </div>
+
+            <!-- Notes -->
+            <div x-show="listing.notes" class="bg-yellow-900/30 border border-yellow-700/40 rounded-lg px-3 py-2 mb-3 text-xs text-yellow-200 flex gap-2">
+              <i class="fa-solid fa-note-sticky text-yellow-400 mt-0.5 flex-shrink-0"></i>
+              <span x-text="listing.notes"></span>
+            </div>
+
+            <!-- Star Rating -->
+            <div class="flex items-center justify-between mb-3 mt-1">
+              <div class="flex items-center gap-0.5">
+                <template x-for="star in [1,2,3,4,5]" :key="star">
+                  <button
+                    @click="rateListing(listing.id, star)"
+                    :disabled="ratingPending === listing.id"
+                    :title="star + ' yıldız'"
+                    class="text-lg leading-none transition-transform hover:scale-125 focus:outline-none"
+                    :class="ratingPending === listing.id ? 'opacity-50 cursor-wait' : 'cursor-pointer'">
+                    <span :class="star <= (listing.user_rating || ratings[listing.id] || 0) ? 'text-yellow-400' : 'text-slate-600'">★</span>
+                  </button>
+                </template>
+                <span x-show="listing.user_rating || ratings[listing.id]"
+                  class="text-xs text-slate-500 ml-1"
+                  x-text="(listing.user_rating || ratings[listing.id]) + '/5'"></span>
+              </div>
+              <button @click="!userId && (showLoginModal = true)" x-show="!userId"
+                class="text-xs text-slate-500 hover:text-blue-400 transition-colors">
+                <i class="fa-solid fa-user mr-1"></i>Giriş yap
+              </button>
+              <span x-show="userId" class="text-xs text-slate-600"
+                @click="showLoginModal = true" title="Kullanıcıyı değiştir" style="cursor:pointer">
+                <i class="fa-solid fa-user-check mr-1 text-green-500"></i>
+                <span x-text="userId"></span>
+              </span>
+            </div>
+
+            <!-- Footer -->
+            <div class="flex items-center justify-between pt-2 border-t border-slate-700">
+              <span class="text-xs text-slate-500" x-text="formatDate(listing.first_seen_at)"></span>
+              <div class="flex items-center gap-2">
+                <button @click="openEditModal(listing)" title="Düzenle"
+                  class="w-7 h-7 rounded-lg bg-slate-800 text-slate-500 hover:text-blue-400 hover:bg-slate-700 flex items-center justify-center transition-colors">
+                  <i class="fa-solid fa-pen text-xs"></i>
+                </button>
+                <button @click="hideListing(listing.id)" title="Gizle"
+                  class="w-7 h-7 rounded-lg bg-slate-800 text-slate-500 hover:text-red-400 hover:bg-slate-700 flex items-center justify-center transition-colors">
+                  <i class="fa-solid fa-eye-slash text-xs"></i>
+                </button>
+                <a :href="listing.url" target="_blank" rel="noopener noreferrer"
+                  class="text-xs bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1">
+                  <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
+                  Görüntüle
+                </a>
+              </div>
+            </div>
+
+            </div><!-- /p-4 -->
+          </article>
+        </template>
+      </div>
+
+      <!-- Pagination -->
+      <div x-show="totalPages > 1" class="flex items-center justify-center gap-2 py-4 fade-in">
+        <button @click="goToPage(currentPage - 1)"
+          :disabled="currentPage === 1"
+          :class="currentPage === 1 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-700'"
+          class="w-9 h-9 bg-slate-800 rounded-lg flex items-center justify-center text-slate-300 transition-colors">
+          <i class="fa-solid fa-chevron-left text-xs"></i>
+        </button>
+        <template x-for="page in visiblePages" :key="page">
+          <button @click="page !== '...' && goToPage(page)"
+            :class="{
+              'bg-blue-600 text-white': page === currentPage,
+              'bg-slate-800 text-slate-300 hover:bg-slate-700': page !== currentPage && page !== '...',
+              'cursor-default text-slate-500': page === '...'
+            }"
+            class="w-9 h-9 rounded-lg text-sm font-medium transition-colors"
+            x-text="page"></button>
+        </template>
+        <button @click="goToPage(currentPage + 1)"
+          :disabled="currentPage === totalPages"
+          :class="currentPage === totalPages ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-700'"
+          class="w-9 h-9 bg-slate-800 rounded-lg flex items-center justify-center text-slate-300 transition-colors">
+          <i class="fa-solid fa-chevron-right text-xs"></i>
+        </button>
+        <span class="text-xs text-slate-400 ml-2"
+          x-text="`Sayfa ${currentPage} / ${totalPages} (${totalCount} ilan)`"></span>
+      </div>
+    </div>
+
+    <!-- ═══ PROFILES TAB ═══ -->
+    <div x-show="activeTab==='profiles'" x-cloak class="fade-in max-w-4xl mx-auto">
+
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+          <i class="fa-solid fa-crosshairs text-blue-400"></i>
+          Arama Profilleri
+        </h2>
+        <button @click="showProfileForm = !showProfileForm"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm transition-colors flex items-center gap-2">
+          <i :class="showProfileForm ? 'fa-solid fa-xmark' : 'fa-solid fa-plus'"></i>
+          <span x-text="showProfileForm ? 'İptal' : 'Yeni Profil'"></span>
+        </button>
+      </div>
+
+      <!-- Profile Form -->
+      <div x-show="showProfileForm" x-cloak class="bg-slate-900 border border-slate-700 rounded-xl p-5 mb-5 fade-in">
+        <h3 class="text-sm font-semibold text-slate-200 mb-4">
+          <i class="fa-solid fa-pen mr-2 text-blue-400"></i>
+          <span x-text="editingProfile ? 'Profil Düzenle' : 'Yeni Profil Ekle'"></span>
+        </h3>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">Profil Adı *</label>
+            <input x-model="profileForm.name" type="text" placeholder="Berlin Kiralık 2-3 Odalı"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Tip</label>
+            <select x-model="profileForm.listing_type"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500">
+              <option value="rent">Kiralık</option>
+              <option value="buy">Satılık</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Şehir</label>
+            <input list="cities-list" x-model="profileForm.city" type="text" placeholder="Berlin"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+            <datalist id="cities-list">
+              <option value="Berlin"><option value="Hamburg"><option value="München">
+              <option value="Frankfurt"><option value="Köln"><option value="Stuttgart">
+              <option value="Düsseldorf"><option value="Dresden"><option value="Leipzig">
+              <option value="Hannover"><option value="Nürnberg"><option value="Augsburg">
+            </datalist>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Min Fiyat (€)</label>
+            <input x-model.number="profileForm.min_price" type="number" placeholder="500"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Max Fiyat (€)</label>
+            <input x-model.number="profileForm.max_price" type="number" placeholder="1500"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Min Büyüklük (m²)</label>
+            <input x-model.number="profileForm.min_size" type="number" placeholder="40"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Max Büyüklük (m²)</label>
+            <input x-model.number="profileForm.max_size" type="number" placeholder="100"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Min Oda</label>
+            <input x-model.number="profileForm.min_rooms" type="number" step="0.5" placeholder="2"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Max Oda</label>
+            <input x-model.number="profileForm.max_rooms" type="number" step="0.5" placeholder="4"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Min Bina Yılı</label>
+            <input x-model.number="profileForm.min_building_year" type="number" placeholder="1990"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Max Bina Yılı</label>
+            <input x-model.number="profileForm.max_building_year" type="number" placeholder="2024"
+              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs text-slate-400 mb-2">Kaynaklar</label>
+            <div class="flex gap-4">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" x-model="profileForm.sites.immoscout24" class="accent-blue-500 w-4 h-4" />
+                <span class="text-xs px-2 py-0.5 rounded-full badge-immoscout24">ImmoScout24</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" x-model="profileForm.sites.immowelt" class="accent-blue-500 w-4 h-4" />
+                <span class="text-xs px-2 py-0.5 rounded-full badge-immowelt">Immowelt</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" x-model="profileForm.sites.kleinanzeigen" class="accent-blue-500 w-4 h-4" />
+                <span class="text-xs px-2 py-0.5 rounded-full badge-kleinanzeigen">Kleinanzeigen</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div x-show="profileFormError" x-cloak class="mt-3 text-xs text-red-400 bg-red-900/30 p-2 rounded-lg" x-text="profileFormError"></div>
+
+        <div class="flex gap-2 mt-5">
+          <button @click="saveProfile()" :disabled="savingProfile"
+            class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+            <i :class="savingProfile ? 'fa-solid fa-circle-notch spinner' : 'fa-solid fa-floppy-disk'"></i>
+            <span x-text="savingProfile ? 'Kaydediliyor...' : 'Kaydet'"></span>
+          </button>
+          <button @click="cancelProfileEdit()" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-lg text-sm transition-colors">İptal</button>
+        </div>
+      </div>
+
+      <!-- Profiles List -->
+      <div x-show="profilesLoading" class="space-y-3">
+        <template x-for="i in 3" :key="i">
+          <div class="bg-slate-900 rounded-xl border border-slate-700 p-4 animate-pulse h-20"></div>
+        </template>
+      </div>
+
+      <div x-show="!profilesLoading && profiles.length === 0" class="text-center py-12 text-slate-500">
+        <i class="fa-solid fa-crosshairs text-3xl mb-3 block"></i>
+        <p>Henüz arama profili yok. "Yeni Profil" ekleyin.</p>
+      </div>
+
+      <div class="space-y-3">
+        <template x-for="profile in profiles" :key="profile.id">
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 flex items-start gap-3 fade-in"
+            :class="!profile.is_active ? 'opacity-50' : ''">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 mb-1">
+                <h3 class="font-semibold text-slate-100" x-text="profile.name"></h3>
+                <span class="text-xs px-2 py-0.5 rounded-full"
+                  :class="profile.listing_type === 'rent' ? 'bg-blue-900 text-blue-300' : 'bg-orange-900 text-orange-300'"
+                  x-text="profile.listing_type === 'rent' ? 'Kiralık' : 'Satılık'"></span>
+                <span x-show="!profile.is_active" class="text-xs text-slate-500">(Pasif)</span>
+              </div>
+              <div class="flex flex-wrap gap-3 text-xs text-slate-400">
+                <span><i class="fa-solid fa-location-dot mr-1 text-red-400"></i><span x-text="profile.city"></span></span>
+                <span x-show="profile.min_price || profile.max_price">
+                  <i class="fa-solid fa-euro-sign mr-1 text-yellow-400"></i>
+                  <span x-text="[profile.min_price, profile.max_price].filter(Boolean).join(' - ')"></span>
+                </span>
+                <span x-show="profile.min_size || profile.max_size">
+                  <i class="fa-solid fa-ruler-combined mr-1 text-green-400"></i>
+                  <span x-text="[profile.min_size, profile.max_size].filter(Boolean).join(' - ') + ' m²'"></span>
+                </span>
+                <span x-show="profile.min_rooms || profile.max_rooms">
+                  <i class="fa-solid fa-door-closed mr-1 text-purple-400"></i>
+                  <span x-text="[profile.min_rooms, profile.max_rooms].filter(Boolean).join(' - ') + ' oda'"></span>
+                </span>
+              </div>
+              <div class="flex gap-2 mt-2" x-show="profile.sites">
+                <template x-for="[site, active] in Object.entries(profile.sites || {})" :key="site">
+                  <span x-show="active" class="text-xs px-1.5 py-0.5 rounded"
+                    :class="'badge-' + site" x-text="getSourceLabel(site)"></span>
+                </template>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <button @click="toggleProfile(profile)" :title="profile.is_active ? 'Pasifleştir' : 'Aktifleştir'"
+                :class="profile.is_active ? 'text-green-400 hover:text-red-400' : 'text-slate-500 hover:text-green-400'"
+                class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i :class="profile.is_active ? 'fa-solid fa-toggle-on' : 'fa-solid fa-toggle-off'"></i>
+              </button>
+              <button @click="scrapeProfile(profile.id)" title="Şimdi Tara"
+                class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-green-400 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-satellite-dish text-xs"></i>
+              </button>
+              <button @click="rescrapeProfile(profile.id)" title="Temizle ve Yeniden Tara"
+                class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-orange-400 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-rotate text-xs"></i>
+              </button>
+              <button @click="viewProfileListings(profile.id)" title="İlanları Gör"
+                class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-blue-400 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-list text-xs"></i>
+              </button>
+              <button @click="editProfile(profile)"
+                class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-yellow-400 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-pen text-xs"></i>
+              </button>
+              <button @click="deleteProfile(profile.id)"
+                class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-red-400 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-trash text-xs"></i>
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- ═══ LOGS TAB ═══ -->
+    <div x-show="activeTab==='logs'" x-cloak class="fade-in">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+          <i class="fa-solid fa-clock-rotate-left text-blue-400"></i>Scrape Logları
+        </h2>
+        <button @click="fetchLogs()" class="text-sm text-slate-400 hover:text-white transition-colors">
+          <i class="fa-solid fa-rotate mr-1"></i>Yenile
+        </button>
+      </div>
+      <div x-show="logsLoading" class="text-center py-8 text-slate-500">
+        <i class="fa-solid fa-circle-notch spinner text-2xl"></i>
+      </div>
+      <div x-show="!logsLoading && logs.length === 0" class="text-center py-12 text-slate-500">
+        <i class="fa-solid fa-scroll text-3xl mb-3 block"></i>
+        <p>Henüz log kaydı yok.</p>
+      </div>
+      <div x-show="!logsLoading && logs.length > 0" class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-xs text-slate-400 border-b border-slate-700">
+              <th class="text-left pb-2 font-medium">Tarih</th>
+              <th class="text-left pb-2 font-medium">Kaynak</th>
+              <th class="text-left pb-2 font-medium">Bulunan</th>
+              <th class="text-left pb-2 font-medium">Yeni</th>
+              <th class="text-left pb-2 font-medium">Süre</th>
+              <th class="text-left pb-2 font-medium">Durum</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <template x-for="log in logs" :key="log.id">
+              <tr class="hover:bg-slate-800/50 transition-colors">
+                <td class="py-2 pr-4 text-slate-400 whitespace-nowrap" x-text="formatDate(log.started_at)"></td>
+                <td class="py-2 pr-4">
+                  <span class="text-xs px-2 py-0.5 rounded-full" :class="'badge-' + log.source" x-text="getSourceLabel(log.source)"></span>
+                </td>
+                <td class="py-2 pr-4 text-slate-300" x-text="log.listings_found"></td>
+                <td class="py-2 pr-4 text-green-400 font-medium" x-text="log.listings_new"></td>
+                <td class="py-2 pr-4 text-slate-400" x-text="calcDuration(log.started_at, log.finished_at)"></td>
+                <td class="py-2 pr-4">
+                  <span class="text-xs font-medium px-2 py-0.5 rounded-full"
+                    :class="{
+                      'bg-green-900 text-green-300': log.status === 'success',
+                      'bg-red-900 text-red-300': log.status === 'error',
+                      'bg-yellow-900 text-yellow-300': log.status === 'running',
+                    }"
+                    x-text="log.status === 'success' ? 'Başarılı' : log.status === 'error' ? 'Hata' : 'Çalışıyor'">
+                  </span>
+                </td>
+              </tr>
+              <tr x-show="log.error" class="bg-red-950/30">
+                <td colspan="6" class="py-1 px-2 text-xs text-red-400" x-text="'Hata: ' + log.error"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Edit Listing Modal -->
+  <div x-show="editModal.show" x-cloak
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
+    @click.self="editModal.show = false">
+    <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl">
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-pen text-blue-400"></i> İlanı Düzenle
+        </h2>
+        <button @click="editModal.show = false" class="text-slate-400 hover:text-white">
+          <i class="fa-solid fa-xmark text-xl"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4">
+        <!-- Title -->
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Başlık</label>
+          <input x-model="editModal.title" type="text"
+            class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500" />
+        </div>
+        <!-- Price override -->
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">
+            Fiyat (€)
+            <span class="text-slate-500 ml-1">— yanlış parse edilmişse düzelt</span>
+          </label>
+          <input x-model="editModal.price_override" type="number" step="0.01" placeholder="Boş bırakırsan otomatik fiyat kullanılır"
+            class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500" />
+        </div>
+        <!-- Notes -->
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Not</label>
+          <textarea x-model="editModal.notes" rows="3" placeholder="Bu ilan hakkında notlarınız..."
+            class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 resize-none"></textarea>
+        </div>
+      </div>
+
+      <div class="flex gap-3 mt-6">
+        <button @click="saveEditModal()"
+          :disabled="editModal.saving"
+          class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium py-2 rounded-xl transition-colors">
+          <span x-text="editModal.saving ? 'Kaydediliyor...' : 'Kaydet'"></span>
+        </button>
+        <button @click="editModal.show = false"
+          class="px-4 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-xl transition-colors">
+          İptal
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Modal -->
+  <div x-show="showLoginModal" x-cloak
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+    <div class="bg-slate-800 border border-slate-600 rounded-2xl p-8 w-full max-w-sm mx-4 shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="text-4xl mb-3">👤</div>
+        <h2 class="text-xl font-bold text-white mb-1">Kullanıcı Adın</h2>
+        <p class="text-sm text-slate-400">İlan puanların bu isimle kaydedilir. Aynı isimle giriş yapanlar puanlarını görebilir.</p>
+      </div>
+      <input
+        x-model="userNameInput"
+        @keydown.enter="setUserId()"
+        type="text"
+        placeholder="Örn: Seda"
+        maxlength="30"
+        class="w-full bg-slate-700 border border-slate-500 rounded-xl px-4 py-3 text-white text-center text-lg focus:outline-none focus:border-blue-500 mb-4"
+        x-init="$el.focus()"
+      />
+      <button @click="setUserId()"
+        :disabled="!userNameInput.trim()"
+        :class="userNameInput.trim() ? 'bg-blue-600 hover:bg-blue-700' : 'bg-slate-600 opacity-50 cursor-not-allowed'"
+        class="w-full text-white font-semibold py-3 rounded-xl transition-colors">
+        Devam Et
+      </button>
+      <button x-show="userId" @click="showLoginModal = false"
+        class="w-full mt-2 text-slate-400 hover:text-white text-sm py-2 transition-colors">
+        İptal
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div x-show="toast.show" x-cloak
+    class="fixed bottom-4 right-4 z-50 px-4 py-3 rounded-xl shadow-xl text-sm font-medium flex items-center gap-2 fade-in"
+    :class="toast.type === 'success' ? 'bg-green-700 text-white' : 'bg-red-700 text-white'">
+    <i :class="toast.type === 'success' ? 'fa-solid fa-check-circle' : 'fa-solid fa-exclamation-circle'"></i>
+    <span x-text="toast.message"></span>
+  </div>
+
+  <script>
+    function app() {
+      return {
+        activeTab: 'listings',
+        loading: false,
+        error: null,
+
+        listings: [],
+        totalCount: 0,
+        currentPage: 1,
+        pageSize: 20,
+        stats: { total: 0, by_source: {}, avg_price: null },
+
+        selectedProfileId: '',
+        sortBy: 'newest',
+
+        // Edit modal
+        editModal: { show: false, id: null, title: '', price_override: '', notes: '', saving: false },
+
+        // User / Rating
+        userId: localStorage.getItem('immobUserId') || '',
+        userNameInput: '',
+        showLoginModal: false,
+        ratings: {},          // { listing_id: 1-5 }
+        ratingPending: null,  // listing_id being rated
+
+        profiles: [],
+        profilesLoading: false,
+        showProfileForm: false,
+        editingProfile: null,
+        savingProfile: false,
+        profileFormError: '',
+        profileForm: {
+          name: '', listing_type: 'rent', city: 'Berlin',
+          min_price: null, max_price: null, min_size: null, max_size: null,
+          min_rooms: null, max_rooms: null, min_building_year: null, max_building_year: null,
+          sites: { immoscout24: true, immowelt: true, kleinanzeigen: true },
+          is_active: true,
+        },
+
+        logs: [],
+        logsLoading: false,
+        scraping: false,
+        scrapeMessage: '',
+        scrapeError: false,
+        health: { status: 'unknown', db: 'unknown' },
+        toast: { show: false, type: 'success', message: '' },
+
+        get totalPages() {
+          return Math.ceil(this.totalCount / this.pageSize) || 1;
+        },
+        get visiblePages() {
+          const pages = [];
+          const total = this.totalPages;
+          const current = this.currentPage;
+          if (total <= 7) {
+            for (let i = 1; i <= total; i++) pages.push(i);
+          } else {
+            pages.push(1);
+            if (current > 3) pages.push('...');
+            for (let i = Math.max(2, current-1); i <= Math.min(total-1, current+1); i++) pages.push(i);
+            if (current < total - 2) pages.push('...');
+            pages.push(total);
+          }
+          return pages;
+        },
+
+        async init() {
+          if (!this.userId) this.showLoginModal = true;
+          await this.fetchHealth();
+          await this.fetchProfiles();
+          await Promise.all([this.fetchStats(), this.searchListings()]);
+          if (this.userId) this.fetchRatings();
+        },
+
+        async fetchHealth() {
+          try {
+            const r = await fetch('/api/health');
+            this.health = await r.json();
+          } catch (e) {
+            this.health = { status: 'error', db: 'disconnected' };
+          }
+        },
+
+        async fetchStats() {
+          try {
+            const params = new URLSearchParams();
+            if (this.selectedProfileId) params.set('profile_id', this.selectedProfileId);
+            const r = await fetch('/api/listings/stats?' + params);
+            this.stats = await r.json();
+          } catch (e) {}
+        },
+
+        async searchListings(resetPage = true) {
+          if (resetPage) this.currentPage = 1;
+          this.loading = true;
+          this.error = null;
+
+          const params = new URLSearchParams();
+          params.set('limit', this.pageSize);
+          params.set('offset', (this.currentPage - 1) * this.pageSize);
+          if (this.selectedProfileId) params.set('profile_id', this.selectedProfileId);
+          if (this.sortBy) params.set('sort_by', this.sortBy);
+          if (this.userId) params.set('user_id', this.userId);
+
+          try {
+            const r = await fetch(`/api/listings?${params}`);
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const data = await r.json();
+            this.listings = data.listings || [];
+            this.totalCount = data.total || 0;
+          } catch (e) {
+            this.error = `İlanlar yüklenemedi: ${e.message}`;
+            this.listings = [];
+          } finally {
+            this.loading = false;
+          }
+        },
+
+        async hideListing(id) {
+          try {
+            await fetch(`/api/listings/${id}/hide`, { method: 'PATCH' });
+            this.listings = this.listings.filter(l => l.id !== id);
+            this.totalCount = Math.max(0, this.totalCount - 1);
+            if (this.stats.total > 0) this.stats.total--;
+          } catch (e) {
+            this.showToast('Gizleme hatası: ' + e.message, 'error');
+          }
+        },
+
+        goToPage(page) {
+          if (page < 1 || page > this.totalPages) return;
+          this.currentPage = page;
+          this.searchListings(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+
+        async triggerScrape(profileId = null) {
+          this.scraping = true;
+          this.scrapeMessage = '';
+          this.scrapeError = false;
+          try {
+            const url = profileId ? `/api/scrape/run?profile_id=${profileId}` : '/api/scrape/run';
+            const r = await fetch(url, { method: 'POST' });
+            const data = await r.json();
+            this.scrapeMessage = data.message || 'Tarama başlatıldı';
+            this.showToast('Tarama başlatıldı!', 'success');
+          } catch (e) {
+            this.scrapeMessage = 'Tarama başlatılamadı: ' + e.message;
+            this.scrapeError = true;
+            this.showToast('Tarama başlatılamadı', 'error');
+          } finally {
+            this.scraping = false;
+            setTimeout(() => {
+              this.fetchStats();
+              this.searchListings();
+            }, 5000);
+          }
+        },
+
+        scrapeProfile(profileId) { this.triggerScrape(profileId); },
+
+        viewProfileListings(profileId) {
+          this.selectedProfileId = profileId;
+          this.activeTab = 'listings';
+          this.searchListings();
+        },
+
+        async fetchProfiles() {
+          this.profilesLoading = true;
+          try {
+            const r = await fetch('/api/search-profiles');
+            this.profiles = await r.json();
+          } catch (e) {} finally {
+            this.profilesLoading = false;
+          }
+        },
+
+        editProfile(profile) {
+          this.editingProfile = profile;
+          this.profileForm = {
+            name: profile.name, listing_type: profile.listing_type, city: profile.city,
+            min_price: profile.min_price, max_price: profile.max_price,
+            min_size: profile.min_size, max_size: profile.max_size,
+            min_rooms: profile.min_rooms, max_rooms: profile.max_rooms,
+            min_building_year: profile.min_building_year, max_building_year: profile.max_building_year,
+            sites: profile.sites || { immoscout24: true, immowelt: true, kleinanzeigen: true },
+            is_active: profile.is_active,
+          };
+          this.showProfileForm = true;
+          this.profileFormError = '';
+        },
+
+        cancelProfileEdit() {
+          this.showProfileForm = false;
+          this.editingProfile = null;
+          this.profileFormError = '';
+          this.resetProfileForm();
+        },
+
+        resetProfileForm() {
+          this.profileForm = {
+            name: '', listing_type: 'rent', city: 'Berlin',
+            min_price: null, max_price: null, min_size: null, max_size: null,
+            min_rooms: null, max_rooms: null, min_building_year: null, max_building_year: null,
+            sites: { immoscout24: true, immowelt: true, kleinanzeigen: true },
+            is_active: true,
+          };
+        },
+
+        async saveProfile() {
+          if (!this.profileForm.name.trim()) { this.profileFormError = 'Profil adı zorunludur'; return; }
+          this.savingProfile = true;
+          this.profileFormError = '';
+          const payload = { ...this.profileForm };
+          Object.keys(payload).forEach(k => { if (payload[k] === null || payload[k] === '') delete payload[k]; });
+          try {
+            let r;
+            if (this.editingProfile) {
+              r = await fetch(`/api/search-profiles/${this.editingProfile.id}`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+              });
+            } else {
+              r = await fetch('/api/search-profiles', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+              });
+            }
+            if (!r.ok) { const err = await r.json(); throw new Error(err.detail || 'Kayıt hatası'); }
+            this.showToast(this.editingProfile ? 'Profil güncellendi' : 'Profil eklendi', 'success');
+            this.cancelProfileEdit();
+            await this.fetchProfiles();
+          } catch (e) {
+            this.profileFormError = e.message;
+          } finally {
+            this.savingProfile = false;
+          }
+        },
+
+        async toggleProfile(profile) {
+          try {
+            const r = await fetch(`/api/search-profiles/${profile.id}`, {
+              method: 'PUT', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ is_active: !profile.is_active }),
+            });
+            if (r.ok) {
+              profile.is_active = !profile.is_active;
+              this.showToast(profile.is_active ? 'Profil aktifleştirildi' : 'Profil pasifleştirildi', 'success');
+            }
+          } catch (e) { this.showToast('Güncelleme hatası: ' + e.message, 'error'); }
+        },
+
+        async deleteProfile(profileId) {
+          if (!confirm('Bu profil ve tüm ilanları kalıcı olarak silinecek. Emin misiniz?')) return;
+          try {
+            const r = await fetch(`/api/search-profiles/${profileId}`, { method: 'DELETE' });
+            if (r.ok) {
+              this.profiles = this.profiles.filter(p => p.id !== profileId);
+              if (this.selectedProfileId === profileId) {
+                this.selectedProfileId = '';
+                await this.searchListings();
+              }
+              await this.fetchStats();
+              this.showToast('Profil silindi', 'success');
+            }
+          } catch (e) { this.showToast('Silme hatası: ' + e.message, 'error'); }
+        },
+
+        async rescrapeProfile(profileId) {
+          if (!confirm('Bu profilin tüm ilanları silinip yeniden taranacak. Emin misiniz?')) return;
+          try {
+            const r = await fetch(`/api/search-profiles/${profileId}/rescrape`, { method: 'POST' });
+            if (r.ok) {
+              this.showToast('İlanlar temizlendi, tarama başlatıldı!', 'success');
+              if (this.selectedProfileId === profileId) {
+                this.listings = [];
+                this.totalCount = 0;
+              }
+              setTimeout(() => { this.fetchStats(); this.searchListings(); }, 5000);
+            }
+          } catch (e) { this.showToast('Hata: ' + e.message, 'error'); }
+        },
+
+        async fetchLogs() {
+          this.logsLoading = true;
+          try {
+            const r = await fetch('/api/scrape/logs');
+            this.logs = await r.json();
+          } catch (e) {} finally { this.logsLoading = false; }
+        },
+
+        getSourceBadge(source) {
+          const map = { immoscout24: 'badge-immoscout24', immowelt: 'badge-immowelt', kleinanzeigen: 'badge-kleinanzeigen',
+            ImmobilienScout24: 'badge-immoscout24', Immowelt: 'badge-immowelt', Kleinanzeigen: 'badge-kleinanzeigen' };
+          return map[source] || 'bg-slate-700 text-slate-300';
+        },
+
+        getSourceLabel(source) {
+          const map = { immoscout24: 'IS24', immowelt: 'Immowelt', kleinanzeigen: 'Kleinanzeigen',
+            ImmobilienScout24: 'IS24', Immowelt: 'Immowelt', Kleinanzeigen: 'Kleinanzeigen' };
+          return map[source] || source;
+        },
+
+        isNew(firstSeen) {
+          if (!firstSeen) return false;
+          return (new Date() - new Date(firstSeen)) < 86400000;
+        },
+
+        formatNumber(n) {
+          if (!n && n !== 0) return '';
+          return Math.round(n).toLocaleString('de-DE');
+        },
+
+        formatDate(dateStr) {
+          if (!dateStr) return '-';
+          const d = new Date(dateStr);
+          const diff = new Date() - d;
+          if (diff < 3600000) return Math.round(diff / 60000) + ' dk önce';
+          if (diff < 86400000) return Math.round(diff / 3600000) + ' sa önce';
+          if (diff < 604800000) return Math.round(diff / 86400000) + ' gün önce';
+          return d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        },
+
+        calcDuration(start, end) {
+          if (!start || !end) return '-';
+          const diff = new Date(end) - new Date(start);
+          if (diff < 60000) return Math.round(diff / 1000) + 's';
+          return Math.round(diff / 60000) + 'dk';
+        },
+
+        // ── Edit Listing ───────────────────────────────────────────
+        openEditModal(listing) {
+          this.editModal = {
+            show: true,
+            id: listing.id,
+            title: listing.title || '',
+            price_override: listing.price_override || '',
+            notes: listing.notes || '',
+            saving: false,
+          };
+        },
+
+        async saveEditModal() {
+          this.editModal.saving = true;
+          const body = { title: this.editModal.title };
+          const po = parseFloat(this.editModal.price_override);
+          body.price_override = isNaN(po) ? null : po;
+          body.notes = this.editModal.notes;
+          try {
+            const r = await fetch(`/api/listings/${this.editModal.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            if (!r.ok) throw new Error(await r.text());
+            const updated = await r.json();
+            const idx = this.listings.findIndex(l => l.id === this.editModal.id);
+            if (idx !== -1) {
+              this.listings[idx] = { ...this.listings[idx], ...updated,
+                display_price: updated.price_override ?? updated.price };
+            }
+            this.editModal.show = false;
+            this.showToast('Kaydedildi', 'success');
+          } catch (e) {
+            this.showToast('Kayıt hatası: ' + e.message, 'error');
+          } finally {
+            this.editModal.saving = false;
+          }
+        },
+
+        // ── User / Rating ───────────────────────────────────────────
+        setUserId() {
+          const name = this.userNameInput.trim();
+          if (!name) return;
+          this.userId = name;
+          localStorage.setItem('immobUserId', name);
+          this.showLoginModal = false;
+          this.fetchRatings();
+          this.searchListings();
+        },
+
+        async fetchRatings() {
+          if (!this.userId) return;
+          try {
+            const r = await fetch('/api/ratings?user_id=' + encodeURIComponent(this.userId));
+            this.ratings = await r.json();
+          } catch (e) {}
+        },
+
+        getUserRating(listingId) {
+          // prefer inline user_rating from DB join, fall back to local cache
+          const listing = this.listings.find(l => l.id === listingId);
+          if (listing && listing.user_rating) return listing.user_rating;
+          return this.ratings[listingId] || 0;
+        },
+
+        async rateListing(listingId, star) {
+          if (!this.userId) { this.showLoginModal = true; return; }
+          const current = this.getUserRating(listingId);
+          const newRating = current === star ? 0 : star; // click same star → remove
+          this.ratingPending = listingId;
+          try {
+            if (newRating === 0) {
+              await fetch(`/api/listings/${listingId}/rate?user_id=${encodeURIComponent(this.userId)}`, { method: 'DELETE' });
+              delete this.ratings[listingId];
+              const l = this.listings.find(x => x.id === listingId);
+              if (l) l.user_rating = null;
+            } else {
+              await fetch(`/api/listings/${listingId}/rate`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_id: this.userId, rating: newRating }),
+              });
+              this.ratings[listingId] = newRating;
+              const l = this.listings.find(x => x.id === listingId);
+              if (l) l.user_rating = newRating;
+            }
+          } catch (e) {
+            this.showToast('Puan kaydedilemedi', 'error');
+          } finally {
+            this.ratingPending = null;
+          }
+        },
+
+        showToast(message, type = 'success') {
+          this.toast = { show: true, type, message };
+          setTimeout(() => { this.toast.show = false; }, 3500);
+        },
+      };
+    }
+  </script>
+</body>
+</html>

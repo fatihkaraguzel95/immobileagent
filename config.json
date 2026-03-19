@@ -1,0 +1,22 @@
+{
+  "search": {
+    "type": "rent",
+    "city": "Berlin",
+    "min_price": 500,
+    "max_price": 1500,
+    "min_size": 40,
+    "max_size": 120,
+    "min_rooms": 2,
+    "max_rooms": 4
+  },
+  "sites": {
+    "immoscout24": true,
+    "immowelt": true,
+    "kleinanzeigen": true
+  },
+  "output": {
+    "max_results_per_site": 20,
+    "sort_by": "price",
+    "show_description": true
+  }
+}
